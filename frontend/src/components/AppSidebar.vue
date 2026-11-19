@@ -48,6 +48,21 @@
           </svg>
         </button>
 
+        <!-- Hilfe (F1 oder ?) -->
+        <button @click="$emit('toggle-help')"
+          class="p-1.5 rounded text-white/60 hover:text-white hover:bg-white/10 transition-colors font-bold text-[15px] leading-none w-7 h-7"
+          title="Hilfe (F1)">?</button>
+
+        <!-- Profil / Passwort (nur wenn eingeloggt) -->
+        <button v-if="loggedIn" @click="$emit('open-profile')"
+          class="p-1.5 rounded text-white/50 hover:text-white hover:bg-white/10 transition-colors"
+          title="Mein Profil – Passwort ändern">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
+          </svg>
+        </button>
+
         <!-- Logout (nur wenn eingeloggt) -->
         <button v-if="loggedIn" @click="doLogout"
           class="p-1.5 rounded text-white/50 hover:text-white hover:bg-white/10 transition-colors"
@@ -70,9 +85,13 @@
       </div>
 
       <!-- Username -->
-      <div v-if="!collapsed && loggedIn" class="px-1 pb-0.5">
-        <div class="text-white/40 text-[10px] uppercase tracking-wide">{{ adminUser }}</div>
-      </div>
+      <button v-if="!collapsed && loggedIn" @click="$emit('open-profile')"
+        class="group w-full text-left px-1 pb-0.5" title="Mein Profil – Passwort ändern">
+        <div class="text-white/40 group-hover:text-white/80 text-[10px] uppercase tracking-wide truncate transition-colors">
+          {{ adminUser }}<span v-if="adminRole"> · {{ adminRole }}</span>
+          <span class="opacity-60 ml-0.5">⚙</span>
+        </div>
+      </button>
     </div>
   </aside>
 </template>
@@ -81,13 +100,15 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import NavLink from './SidebarNavLink.vue'
-import { api, clearToken, isLoggedIn } from '../api.js'
+import { api, clearToken, isLoggedIn, isAdmin, getUser } from '../api.js'
 
+defineEmits(['open-profile', 'toggle-help'])
 const router    = useRouter()
 const collapsed = ref(false)
 const isDark    = ref(false)
 const loggedIn  = ref(isLoggedIn())
-const adminUser = ref('admin')
+const adminUser = ref(getUser().username || '')
+const adminRole = ref(getUser().role || '')
 const time      = ref('')
 const date      = ref('')
 const timeShort = ref('')
@@ -95,16 +116,21 @@ const timeShort = ref('')
 const IC = {
   clock:  'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z',
   cog:    'M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065zM15 12a3 3 0 11-6 0 3 3 0 016 0z',
+  users:  'M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z',
   lock:   'M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z',
+  help:   'M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z',
+  access: 'M9 3v2m6-2v2M9 19v2m6-2v2M3 9h2m-2 6h2m14-6h2m-2 6h2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z',
 }
 
 const allLinks = [
-  { to: '/dashboard', label: 'Status',       icon: IC.clock, authRequired: false },
-  { to: '/config',    label: 'Konfiguration', icon: IC.cog,   authRequired: true  },
+  { to: '/dashboard', label: 'Status',       icon: IC.clock, authRequired: false, desc: 'Zustand von chrony, Zeitquellen und Verlauf' },
+  { to: '/access',    label: 'Zugriffe',      icon: IC.access, authRequired: true, desc: 'Clients, die diesen NTP-Server abfragen, und WebUI-Zugriffe' },
+  { to: '/config',    label: 'Konfiguration', icon: IC.cog,   authRequired: true, desc: 'Zeitquellen, erlaubte Netze, Dienst und Zertifikat' },
+  { to: '/users',     label: 'Benutzer',      icon: IC.users, authRequired: true, adminOnly: true, desc: 'Benutzer, Rollen und Active-Directory-Anbindung' },
 ]
 
 const visibleLinks = computed(() =>
-  allLinks.filter(l => !l.authRequired || loggedIn.value)
+  allLinks.filter(l => (!l.authRequired || loggedIn.value) && (!l.adminOnly || isAdmin()))
 )
 
 function updateClock() {

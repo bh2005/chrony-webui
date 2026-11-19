@@ -1,3 +1,4 @@
+from __future__ import annotations
 """
 Rollierendes In-Memory-Zugriffs-Log für den Admin-Bereich — welche IP hat wann
 welchen Endpunkt aufgerufen (primär interessant für /auth/login: wer versucht sich

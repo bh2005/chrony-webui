@@ -8,6 +8,9 @@ services:
       CHRONYWEBUI_ADMIN_PASSWORD: "admin"
       # Mock-Modus: liefert Demo-Daten ohne echtes chrony
       MOCK_CHRONY: "true"
+      CHRONYWEBUI_DATA_DIR: "/data"
+    volumes:
+      - chrony-data:/data      # Benutzer + LDAP-Einstellungen (SQLite)
     ports:
       - "8000:8000"
     restart: unless-stopped
@@ -21,3 +24,6 @@ services:
     depends_on:
       - backend
     restart: unless-stopped
+
+volumes:
+  chrony-data:

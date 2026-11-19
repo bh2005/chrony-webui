@@ -1,5 +1,6 @@
+from __future__ import annotations
 """
-ACME-Client-Wrapper (acme.sh) gegen die interne Company step-ca.
+ACME-Client-Wrapper (acme.sh) gegen die interne step-ca.
 
 Stellt Zertifikate per HTTP-01 (Webroot, über das bereits laufende Nginx)
 aus und installiert sie für den Nginx-Reverse-Proxy dieser WebUI.
@@ -14,8 +15,8 @@ from chrony import MOCK
 # In-Memory-State für Mock-Modus (siehe chrony.py)
 _mock_state = {
     "issued":    True,
-    "domain":    "example.net",
-    "issuer":    "Company Internal Issuing CA (step-ca) [Mock]",
+    "domain":    "ntp01.example.com",
+    "issuer":    "Internal Issuing CA (step-ca) [Mock]",
     "not_after": "2026-11-15 12:00:00",
     "serial":    "7F3A9B2C1D",
 }
@@ -95,7 +96,7 @@ def issue_cert(domain: str, sans: list[str] | None = None, email: str | None = N
     if MOCK:
         _mock_state.update(
             issued=True, domain=domain,
-            issuer="Company Internal Issuing CA (step-ca) [Mock]",
+            issuer="Internal Issuing CA (step-ca) [Mock]",
             not_after="2026-12-01 12:00:00", serial="MOCK-SERIAL",
         )
         return f"Mock: Zertifikat für {domain} ausgestellt (kein echter ACME-Request, MOCK_CHRONY=true)."

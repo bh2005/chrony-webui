@@ -5,13 +5,27 @@ const API_KEY_STORAGE = 'chrony_api_key'
 
 export function getToken()  { return localStorage.getItem(TOKEN_KEY) || '' }
 export function setToken(t) { localStorage.setItem(TOKEN_KEY, t) }
-export function clearToken(){ localStorage.removeItem(TOKEN_KEY) }
+export function clearToken(){ localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(USER_KEY) }
+
+const USER_KEY = 'chrony_user'
+export function setUser(u) { localStorage.setItem(USER_KEY, JSON.stringify(u || {})) }
+export function getUser()  { try { return JSON.parse(localStorage.getItem(USER_KEY) || '{}') } catch { return {} } }
+export function isAdmin()  { return getUser().role === 'admin' }
 export function isLoggedIn(){ return !!getToken() }
 
 export function getApiKey()  { return localStorage.getItem(API_KEY_STORAGE) || '' }
 export function setApiKey(k) { localStorage.setItem(API_KEY_STORAGE, k) }
 
 const http = axios.create({ baseURL: '' })
+
+http.interceptors.response.use(r => r, err => {
+  const url = err.config?.url || ''
+  if (err.response?.status === 401 && getToken() && !url.includes('/auth/login') && !url.includes('/auth/change-password')) {
+    clearToken()
+    if (location.pathname !== '/login') location.href = '/login'
+  }
+  return Promise.reject(err)
+})
 
 http.interceptors.request.use(cfg => {
   const token = getToken()
@@ -53,6 +67,24 @@ export const api = {
 
   changePassword: (current_password, new_password) =>
     http.post('/auth/change-password', { current_password, new_password }).then(r => r.data),
+
+  // Benachrichtigungen
+  notifySettings:    ()     => http.get('/api/notify/settings').then(r => r.data),
+  putNotifySettings: (body) => http.put('/api/notify/settings', body).then(r => r.data),
+  notifyTest:        (channel) => http.post('/api/notify/test', { channel }).then(r => r.data),
+  notifyEvents:      ()     => http.get('/api/notify/events').then(r => r.data),
+  notifyStatus:      ()     => http.get('/api/notify/status').then(r => r.data),
+
+  // Benutzerverwaltung (Admin)
+  users:         ()          => http.get('/api/users').then(r => r.data),
+  createUser:    (body)      => http.post('/api/users', body).then(r => r.data),
+  updateUser:    (id, body)  => http.put(`/api/users/${id}`, body).then(r => r.data),
+  deleteUser:    (id)        => http.delete(`/api/users/${id}`).then(r => r.data),
+  resetPassword: (id, new_password) => http.post(`/api/users/${id}/reset-password`, { new_password }).then(r => r.data),
+  revokeSessions:(id)        => http.post(`/api/users/${id}/revoke-sessions`).then(r => r.data),
+  ldapSettings:  ()          => http.get('/api/ldap/settings').then(r => r.data),
+  putLdapSettings:(body)     => http.put('/api/ldap/settings', body).then(r => r.data),
+  ldapTest:      (username, password) => http.post('/api/ldap/test', { username, password }).then(r => r.data),
 
   health: () => http.get('/health').then(r => r.data),
 }

@@ -66,7 +66,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { api, setToken } from '../api.js'
+import { api, setToken, setUser } from '../api.js'
 
 const router   = useRouter()
 const route    = useRoute()
@@ -85,6 +85,7 @@ async function submit() {
   try {
     const res = await api.login(username.value, password.value)
     setToken(res.token)
+    setUser(res.user)
     const redirect = route.query.redirect || '/config'
     router.push(redirect)
   } catch (e) {

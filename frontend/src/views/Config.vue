@@ -17,32 +17,100 @@
     <div v-if="activeTab === 'servers'" class="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-6 shadow-sm space-y-6">
 
       <div>
-        <div class="flex items-center justify-between mb-3">
+        <div class="flex items-center justify-between mb-3 gap-3 flex-wrap">
           <div>
-            <h2 class="text-sm font-semibold text-slate-700 dark:text-slate-200">Primäre NTP-Server</h2>
+            <h2 class="text-sm font-semibold text-slate-700 dark:text-slate-200">NTP-Server (Zeitquellen) <HelpHint text="Zeitquellen, von denen dieser Server seine Uhrzeit bezieht. Jeder Eintrag wird als server- oder pool-Zeile in die chrony.conf geschrieben und beim Speichern per Reload übernommen." /></h2>
             <p class="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
-              Eintrag mit <code class="text-ks-600 dark:text-ks-300 font-mono">iburst prefer</code>
+              Beliebig viele Quellen, z.&nbsp;B. ntp01&ndash;ntp03. <code class="text-ks-600 dark:text-ks-300 font-mono">prefer</code> bevorzugt eine Quelle,
+              ohne Haken entscheidet chrony nach Qualit&auml;t.
             </p>
           </div>
-          <button @click="primary.push('')"
-            class="text-xs text-ks-600 dark:text-ks-400 hover:text-ks-800 font-medium flex items-center gap-1">
-            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
-            </svg>Hinzufügen
-          </button>
-        </div>
-        <div class="space-y-2">
-          <div v-for="(_, i) in primary" :key="'p'+i" class="flex gap-2">
-            <input v-model="primary[i]" type="text" placeholder="192.0.2.35"
-              class="flex-1 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg px-3 py-2 text-sm font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-ks-500 transition-colors" />
-            <button @click="primary.splice(i,1)" class="px-2 text-slate-300 hover:text-red-500 transition-colors">
-              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-              </svg>
+          <div class="flex items-center gap-4">
+            <button @click="bulkOpen = !bulkOpen"
+              class="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-700 font-medium transition-colors">
+              Mehrere hinzuf&uuml;gen&hellip;
+            </button>
+            <button @click="addServer()"
+              class="text-xs text-ks-600 dark:text-ks-400 hover:text-ks-800 font-medium flex items-center gap-1">
+              <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+              </svg>Hinzuf&uuml;gen
             </button>
           </div>
-          <p v-if="primary.length === 0" class="text-xs text-slate-400 italic">Keine primären Server</p>
         </div>
+
+        <!-- Mehrere auf einmal -->
+        <div v-if="bulkOpen" class="mb-3 bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-600 rounded-lg p-3 space-y-2">
+          <label class="block text-xs text-slate-500 dark:text-slate-400">
+            Adressen oder Hostnamen &mdash; eine pro Zeile (oder durch Leerzeichen/Komma getrennt). Alle werden mit <code class="font-mono">iburst</code> angelegt.
+          </label>
+          <textarea v-model="bulkText" rows="3" spellcheck="false" placeholder="ntp01.example.com&#10;ntp02.example.com&#10;ntp03.example.com"
+            class="w-full bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg px-3 py-2 text-sm font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-ks-500"></textarea>
+          <div class="flex items-center gap-3">
+            <button @click="addBulk"
+              class="bg-ks-600 hover:bg-ks-700 text-white text-xs font-medium px-3 py-1.5 rounded-lg transition-colors">&Uuml;bernehmen</button>
+            <button @click="bulkOpen = false; bulkText = ''" class="text-xs text-slate-400 hover:text-slate-600">Abbrechen</button>
+            <span v-if="bulkMsg" class="text-xs text-amber-600 dark:text-amber-400">{{ bulkMsg }}</span>
+          </div>
+        </div>
+
+        <div v-if="servers.length" class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead class="text-[11px] text-slate-400 uppercase tracking-wide">
+              <tr>
+                <th class="text-left font-medium pb-1.5 pr-2">Adresse <HelpHint placement="bottom" text="Hostname oder IP der Zeitquelle, z. B. ptbtime1.ptb.de oder 192.168.1.10. Keine Leerzeichen." /></th>
+                <th class="text-left font-medium pb-1.5 pr-2">Typ <HelpHint placement="bottom" text="server = ein einzelner Server. pool = ein DNS-Name, der mehrere Server liefert (z. B. pool.ntp.org); chrony verwaltet die Adressen dann selbst." /></th>
+                <th class="text-center font-medium pb-1.5 px-2">iburst <HelpHint placement="bottom" text="Schickt beim Start oder nach einem Ausfall kurz mehrere Anfragen hintereinander. Die Synchronisation klappt dadurch in Sekunden statt Minuten. Empfohlen." /></th>
+                <th class="text-center font-medium pb-1.5 px-2">prefer <HelpHint placement="bottom" text="Bevorzugte Quelle: chrony nutzt sie, solange sie brauchbar ist. Nur wenige Quellen bevorzugen, z. B. die interne Referenz. Ohne Haken wählt chrony nach Qualität." /></th>
+                <th class="text-left font-medium pb-1.5 pr-2">Weitere Optionen <HelpHint placement="bottom" text="Zusätzliche chrony-Optionen, z. B. minpoll 4 maxpoll 8 (Abfrageintervall) oder maxsources 3 (nur bei pool). Erlaubt sind Buchstaben, Zahlen und . _ = : -" /></th>
+                <th class="text-left font-medium pb-1.5 pr-2">Status <HelpHint placement="bottom" text="Live-Zustand aus chronyc sources. * aktuell genutzt, + brauchbar, - verworfen, ? nicht erreichbar, x falsch gehend. St. = Stratum, reach = Erfolg der letzten 8 Abfragen (377 = alle)." /></th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(srv, i) in servers" :key="i" class="align-middle">
+                <td class="py-1 pr-2">
+                  <input v-model="srv.address" type="text" placeholder="ntp01.example.com"
+                    class="w-full min-w-[12rem] bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg px-3 py-2 text-sm font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-ks-500 transition-colors" />
+                </td>
+                <td class="py-1 pr-2">
+                  <select v-model="srv.type"
+                    class="bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg px-2 py-2 text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:border-ks-500">
+                    <option value="server">server</option>
+                    <option value="pool">pool</option>
+                  </select>
+                </td>
+                <td class="py-1 px-2 text-center"><input v-model="srv.iburst" type="checkbox" class="rounded border-slate-300 text-ks-600 focus:ring-ks-500" /></td>
+                <td class="py-1 px-2 text-center"><input v-model="srv.prefer" type="checkbox" class="rounded border-slate-300 text-ks-600 focus:ring-ks-500" /></td>
+                <td class="py-1 pr-2">
+                  <input v-model="srv.options" type="text" placeholder="minpoll 4 maxpoll 8"
+                    class="w-full min-w-[9rem] bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg px-3 py-2 text-sm font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-ks-500 transition-colors" />
+                </td>
+                <td class="py-1 pr-2 whitespace-nowrap">
+                  <span v-if="sourceInfo(srv.address)" class="text-xs font-mono" :class="sourceInfo(srv.address).cls"
+                    :title="sourceInfo(srv.address).title">{{ sourceInfo(srv.address).label }}</span>
+                  <span v-else class="text-xs text-slate-300 dark:text-slate-600">&mdash;</span>
+                </td>
+                <td class="py-1 text-right">
+                  <button @click="servers.splice(i,1)" class="px-2 text-slate-300 hover:text-red-500 transition-colors" title="Entfernen">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p v-else class="text-xs text-slate-400 italic">Keine Server konfiguriert</p>
+
+        <p v-if="servers.length > 0 && servers.length < 3" class="mt-3 text-xs text-amber-600 dark:text-amber-400">
+          Mit weniger als 3 Quellen kann chrony einen falsch gehenden Server nicht erkennen &mdash; empfohlen sind mindestens 3 (besser 4).
+        </p>
+        <p class="mt-2 text-[11px] text-slate-400 dark:text-slate-500">
+          Status aus <code class="font-mono">chronyc sources</code>: <span class="font-mono">*</span> aktuell genutzt &middot; <span class="font-mono">+</span> brauchbar &middot;
+          <span class="font-mono">-</span> verworfen &middot; <span class="font-mono">?</span> nicht erreichbar &middot; <span class="font-mono">x</span> falsch gehend. Neue Eintr&auml;ge erscheinen erst nach dem Speichern.
+        </p>
       </div>
 
       <hr class="border-slate-100 dark:border-slate-700"/>
@@ -50,47 +118,18 @@
       <div>
         <div class="flex items-center justify-between mb-3">
           <div>
-            <h2 class="text-sm font-semibold text-slate-700 dark:text-slate-200">Fallback-Server (Internet)</h2>
+            <h2 class="text-sm font-semibold text-slate-700 dark:text-slate-200">Erlaubte Netze (NTP-Server-Zugriff) <HelpHint text="Netze in CIDR-Schreibweise, z. B. 10.0.0.0/8 oder 192.168.1.0/24. Einträge werden als allow-Zeilen geschrieben. Bei einer Änderung greift sie nach dem Reload sofort." /></h2>
             <p class="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
-              Eintrag mit <code class="text-ks-600 dark:text-ks-300 font-mono">iburst</code>
-            </p>
-          </div>
-          <button @click="fallback.push('')"
-            class="text-xs text-ks-600 dark:text-ks-400 hover:text-ks-800 font-medium flex items-center gap-1">
-            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
-            </svg>Hinzufügen
-          </button>
-        </div>
-        <div class="space-y-2">
-          <div v-for="(_, i) in fallback" :key="'f'+i" class="flex gap-2">
-            <input v-model="fallback[i]" type="text" placeholder="0.pool.ntp.org"
-              class="flex-1 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg px-3 py-2 text-sm font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-ks-500 transition-colors" />
-            <button @click="fallback.splice(i,1)" class="px-2 text-slate-300 hover:text-red-500 transition-colors">
-              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-              </svg>
-            </button>
-          </div>
-          <p v-if="fallback.length === 0" class="text-xs text-slate-400 italic">Keine Fallback-Server</p>
-        </div>
-      </div>
-
-      <hr class="border-slate-100 dark:border-slate-700"/>
-
-      <div>
-        <div class="flex items-center justify-between mb-3">
-          <div>
-            <h2 class="text-sm font-semibold text-slate-700 dark:text-slate-200">Erlaubte Netze (NTP-Server-Zugriff)</h2>
-            <p class="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
-              <code class="text-ks-600 dark:text-ks-300 font-mono">allow</code> — welche Clients dürfen diesen Server als NTP-Quelle nutzen. Leer = reiner Client-Modus.
+              <code class="text-ks-600 dark:text-ks-300 font-mono">allow</code> &mdash; welche Clients d&uuml;rfen diesen Server als NTP-Quelle nutzen.
+              <strong>Leer = niemand</strong> (reiner Client-Modus, keine Anfragen werden beantwortet).
+              F&uuml;r <strong>alle</strong> Clients: <code class="font-mono">0.0.0.0/0</code> (IPv4) und ggf. <code class="font-mono">::/0</code> (IPv6).
             </p>
           </div>
           <button @click="allow.push('')"
             class="text-xs text-ks-600 dark:text-ks-400 hover:text-ks-800 font-medium flex items-center gap-1">
             <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
-            </svg>Hinzufügen
+            </svg>Hinzuf&uuml;gen
           </button>
         </div>
         <div class="space-y-2">
@@ -103,17 +142,18 @@
               </svg>
             </button>
           </div>
-          <p v-if="allow.length === 0" class="text-xs text-slate-400 italic">Keine — Server beantwortet keine NTP-Anfragen anderer Hosts</p>
+          <p v-if="allow.length === 0" class="text-xs text-slate-400 italic">Keine &mdash; Server beantwortet keine NTP-Anfragen anderer Hosts (nur Client)</p>
         </div>
       </div>
 
       <div class="flex items-center gap-3 pt-1">
         <button @click="saveServers" :disabled="savingServers"
+          title="Schreibt die Server und erlaubten Netze in die chrony.conf und lädt chrony neu (kein Neustart)"
           class="bg-ks-600 hover:bg-ks-700 disabled:opacity-50 text-white text-sm font-medium px-5 py-2 rounded-lg transition-colors shadow-sm">
           {{ savingServers ? 'Speichern…' : 'Speichern & Reload' }}
         </button>
-        <button @click="loadServers" class="text-sm text-slate-400 hover:text-slate-600 transition-colors">Zurücksetzen</button>
-        <span v-if="serversSaved" class="text-sm text-green-500 font-medium">✓ Gespeichert</span>
+        <button @click="loadServers" class="text-sm text-slate-400 hover:text-slate-600 transition-colors">Zur&uuml;cksetzen</button>
+        <span v-if="serversSaved" class="text-sm text-green-500 font-medium">&check; Gespeichert</span>
         <span v-if="serversError" class="text-sm text-red-500">{{ serversError }}</span>
       </div>
     </div>
@@ -122,7 +162,7 @@
     <div v-if="activeTab === 'raw'" class="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm overflow-hidden">
       <div class="px-4 py-3 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
         <div>
-          <span class="text-sm font-semibold text-slate-700 dark:text-slate-200">chrony.conf</span>
+          <span class="text-sm font-semibold text-slate-700 dark:text-slate-200">chrony.conf <HelpHint text="Direktes Bearbeiten der Konfigurationsdatei. Ein Fehler hier kann chrony am Start hindern. Die Änderung wird mit Reload übernommen. Server und Netze lassen sich sicherer im Tab Server pflegen." /></span>
           <span class="ml-2 text-xs text-slate-400 font-mono">/etc/chrony/chrony.conf</span>
         </div>
         <button @click="loadRaw" class="text-xs text-slate-400 hover:text-slate-600 transition-colors">↻ Neu laden</button>
@@ -148,7 +188,7 @@
       <!-- Service-Status Card -->
       <div class="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-5 shadow-sm">
         <div class="flex items-center justify-between mb-4">
-          <h2 class="text-sm font-semibold text-slate-700 dark:text-slate-200">chrony Dienst</h2>
+          <h2 class="text-sm font-semibold text-slate-700 dark:text-slate-200">chrony Dienst <HelpHint text="Status des systemd-Dienstes chrony. Ein Neustart unterbricht die Synchronisation kurz. Für Konfigurationsänderungen reicht meist der Reload beim Speichern." /></h2>
           <button @click="loadServiceStatus" class="text-xs text-slate-400 hover:text-slate-600 transition-colors">↻ Aktualisieren</button>
         </div>
 
@@ -183,12 +223,15 @@
       </div>
     </div>
 
+    <!-- Tab: Benachrichtigung -->
+    <NotifyTab v-if="activeTab === 'notify'" />
+
     <!-- Tab: Zertifikat -->
     <div v-if="activeTab === 'cert'" class="space-y-4">
 
       <div class="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-5 shadow-sm">
         <div class="flex items-center justify-between mb-4">
-          <h2 class="text-sm font-semibold text-slate-700 dark:text-slate-200">TLS-Zertifikat (ACME · interne step-CA)</h2>
+          <h2 class="text-sm font-semibold text-slate-700 dark:text-slate-200">TLS-Zertifikat (ACME · interne step-CA) <HelpHint text="Zertifikat für den HTTPS-Zugriff auf diese WebUI. Wird per ACME bei der internen CA angefordert und erneuert; nach der Ausstellung lädt Nginx neu." /></h2>
           <button @click="loadCertStatus" class="text-xs text-slate-400 hover:text-slate-600 transition-colors">↻ Aktualisieren</button>
         </div>
 
@@ -227,18 +270,18 @@
 
         <div class="space-y-3">
           <div>
-            <label class="block text-xs font-medium text-slate-400 uppercase tracking-wide mb-1.5">Domain (CN)</label>
-            <input v-model="certDomain" type="text" placeholder="example.net"
+            <label class="block text-xs font-medium text-slate-400 uppercase tracking-wide mb-1.5">Domain (CN) <HelpHint text="Hauptname des Zertifikats, in der Regel der FQDN dieses Servers. Er muss per DNS auf diesen Host zeigen, weil ACME HTTP-01 darüber prüft." /></label>
+            <input v-model="certDomain" type="text" placeholder="ntp01.example.com"
               class="w-full bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg px-3 py-2 text-sm font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-ks-500 transition-colors" />
           </div>
           <div>
-            <label class="block text-xs font-medium text-slate-400 uppercase tracking-wide mb-1.5">Zusätzliche SANs (kommagetrennt, optional)</label>
-            <input v-model="certSans" type="text" placeholder="ntp01, example.com"
+            <label class="block text-xs font-medium text-slate-400 uppercase tracking-wide mb-1.5">Zusätzliche SANs (kommagetrennt, optional) <HelpHint text="Weitere Namen im selben Zertifikat, z. B. Kurzname oder zusätzliche FQDNs. Clients, die den Server unter diesen Namen aufrufen, bekommen dann keine Zertifikatswarnung." /></label>
+            <input v-model="certSans" type="text" placeholder="ntp01, ntp01.example.com"
               class="w-full bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg px-3 py-2 text-sm font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-ks-500 transition-colors" />
           </div>
           <div>
-            <label class="block text-xs font-medium text-slate-400 uppercase tracking-wide mb-1.5">Account-E-Mail (optional, für Registrierung)</label>
-            <input v-model="certEmail" type="text" placeholder="monitoring@example.com"
+            <label class="block text-xs font-medium text-slate-400 uppercase tracking-wide mb-1.5">Account-E-Mail (optional, für Registrierung) <HelpHint text="Kontaktadresse für die ACME-Registrierung bei der internen CA. Optional, wird nur beim ersten Mal gebraucht." /></label>
+            <input v-model="certEmail" type="text" placeholder="admin@example.com"
               class="w-full bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg px-3 py-2 text-sm font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-ks-500 transition-colors" />
           </div>
         </div>
@@ -265,196 +308,104 @@
         <code class="font-mono">acme.sh</code>-Client (siehe <code class="font-mono">Scripts/acme/01-setup-acme-client.sh</code>).
       </div>
     </div>
-
-    <!-- Tab: Zugriffe -->
-    <div v-if="activeTab === 'access'" class="space-y-4">
-
-      <!-- NTP-Client-IPs -->
-      <div class="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden shadow-sm">
-        <div class="px-4 py-3 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
-          <div>
-            <h2 class="text-sm font-semibold text-slate-700 dark:text-slate-200">NTP-Clients</h2>
-            <p class="text-xs text-slate-400 dark:text-slate-500 mt-0.5">Welche IPs diesen Server per NTP abgefragt haben (<code class="font-mono">chronyc clients</code>)</p>
-          </div>
-          <div class="flex items-center gap-3">
-            <button @click="exportClientsCsv" :disabled="filteredClients.length === 0"
-              class="text-xs text-ks-600 dark:text-ks-400 hover:text-ks-800 disabled:opacity-40 disabled:cursor-not-allowed font-medium flex items-center gap-1 transition-colors">
-              <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"/>
-              </svg>CSV exportieren
-            </button>
-            <button @click="loadClients" class="text-xs text-slate-400 hover:text-slate-600 transition-colors">↻ Aktualisieren</button>
-          </div>
-        </div>
-        <div v-if="clients.length" class="px-4 pt-3">
-          <input v-model="clientFilter" type="text" placeholder="Filtern nach IP/Hostname…"
-            class="w-full bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg px-3 py-1.5 text-sm font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-ks-500 transition-colors" />
-        </div>
-        <div v-if="clients.length === 0" class="px-4 py-6 text-slate-400 dark:text-slate-500 text-sm text-center">
-          Keine NTP-Anfragen bisher
-        </div>
-        <div v-else-if="filteredClients.length === 0" class="px-4 py-6 text-slate-400 dark:text-slate-500 text-sm text-center">
-          Kein Client passt zum Filter
-        </div>
-        <table v-else class="w-full text-sm">
-          <thead class="text-xs text-slate-500 dark:text-slate-400 uppercase bg-slate-50 dark:bg-slate-700/40">
-            <tr>
-              <th class="px-4 py-2 text-left">IP / Hostname</th>
-              <th class="px-4 py-2 text-right">NTP-Anfragen</th>
-              <th class="px-4 py-2 text-right">Verworfen</th>
-              <th class="px-4 py-2 text-right">Letzte Anfrage</th>
-              <th class="px-4 py-2 text-right">Cmd-Anfragen</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-slate-100 dark:divide-slate-700">
-            <tr v-for="c in filteredClients" :key="c.address">
-              <td class="px-4 py-2.5 font-mono text-xs text-slate-700 dark:text-slate-200">{{ c.address }}</td>
-              <td class="px-4 py-2.5 text-right font-mono text-slate-600 dark:text-slate-300">{{ c.ntp_hits }}</td>
-              <td class="px-4 py-2.5 text-right font-mono" :class="c.ntp_drops > 0 ? 'text-amber-500' : 'text-slate-400'">{{ c.ntp_drops }}</td>
-              <td class="px-4 py-2.5 text-right font-mono text-xs text-slate-400">{{ c.ntp_last_seconds !== null ? c.ntp_last_seconds + 's' : '—' }}</td>
-              <td class="px-4 py-2.5 text-right font-mono text-xs text-slate-400">{{ c.cmd_hits }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <!-- Web/API-Zugriffs-Log -->
-      <div class="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden shadow-sm">
-        <div class="px-4 py-3 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
-          <div>
-            <h2 class="text-sm font-semibold text-slate-700 dark:text-slate-200">Web/API-Zugriffs-Log</h2>
-            <p class="text-xs text-slate-400 dark:text-slate-500 mt-0.5">Letzte {{ accessLog.length }} Requests dieser WebUI (rollierend, geht bei Backend-Neustart verloren)</p>
-          </div>
-          <div class="flex items-center gap-3">
-            <button @click="exportAccessLogCsv" :disabled="filteredAccessLog.length === 0"
-              class="text-xs text-ks-600 dark:text-ks-400 hover:text-ks-800 disabled:opacity-40 disabled:cursor-not-allowed font-medium flex items-center gap-1 transition-colors">
-              <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"/>
-              </svg>CSV exportieren
-            </button>
-            <button @click="loadAccessLog" class="text-xs text-slate-400 hover:text-slate-600 transition-colors">↻ Aktualisieren</button>
-          </div>
-        </div>
-        <div v-if="accessLog.length" class="px-4 pt-3">
-          <input v-model="logFilter" type="text" placeholder="Filtern nach IP, Methode, Pfad oder Status…"
-            class="w-full bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg px-3 py-1.5 text-sm font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:border-ks-500 transition-colors" />
-        </div>
-        <div v-if="accessLog.length === 0" class="px-4 py-6 text-slate-400 dark:text-slate-500 text-sm text-center">
-          Noch keine Zugriffe protokolliert
-        </div>
-        <div v-else-if="filteredAccessLog.length === 0" class="px-4 py-6 text-slate-400 dark:text-slate-500 text-sm text-center">
-          Kein Eintrag passt zum Filter
-        </div>
-        <div v-else class="max-h-96 overflow-y-auto">
-          <table class="w-full text-sm">
-            <thead class="text-xs text-slate-500 dark:text-slate-400 uppercase bg-slate-50 dark:bg-slate-700/40 sticky top-0">
-              <tr>
-                <th class="px-4 py-2 text-left">Zeit</th>
-                <th class="px-4 py-2 text-left">IP</th>
-                <th class="px-4 py-2 text-left">Methode</th>
-                <th class="px-4 py-2 text-left">Pfad</th>
-                <th class="px-4 py-2 text-right">Status</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-100 dark:divide-slate-700">
-              <tr v-for="(l, i) in filteredAccessLog" :key="i" :class="l.path === '/auth/login' ? 'bg-ks-50 dark:bg-ks-900/10' : ''">
-                <td class="px-4 py-2 font-mono text-xs text-slate-400">{{ formatTime(l.ts) }}</td>
-                <td class="px-4 py-2 font-mono text-xs text-slate-700 dark:text-slate-200">{{ l.ip }}</td>
-                <td class="px-4 py-2 font-mono text-xs text-slate-500">{{ l.method }}</td>
-                <td class="px-4 py-2 font-mono text-xs text-slate-600 dark:text-slate-300">{{ l.path }}</td>
-                <td class="px-4 py-2 text-right font-mono text-xs" :class="l.status >= 400 ? 'text-red-500' : 'text-green-600 dark:text-green-400'">{{ l.status }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-
-    <!-- Tab: Konto -->
-    <div v-if="activeTab === 'account'" class="max-w-sm">
-      <div class="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-6 shadow-sm space-y-4">
-        <h2 class="text-sm font-semibold text-slate-700 dark:text-slate-200">Passwort ändern</h2>
-
-        <div class="space-y-3">
-          <div>
-            <label class="block text-xs font-medium text-slate-400 uppercase tracking-wide mb-1.5">Aktuelles Passwort</label>
-            <input v-model="pwCurrent" type="password" autocomplete="current-password"
-              class="w-full bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:border-ks-500 transition-colors" />
-          </div>
-          <div>
-            <label class="block text-xs font-medium text-slate-400 uppercase tracking-wide mb-1.5">Neues Passwort</label>
-            <input v-model="pwNew" type="password" autocomplete="new-password"
-              class="w-full bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:border-ks-500 transition-colors" />
-          </div>
-          <div>
-            <label class="block text-xs font-medium text-slate-400 uppercase tracking-wide mb-1.5">Neues Passwort wiederholen</label>
-            <input v-model="pwConfirm" type="password" autocomplete="new-password"
-              class="w-full bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:border-ks-500 transition-colors"
-              :class="pwConfirm && pwNew !== pwConfirm ? 'border-red-400 dark:border-red-500' : ''" />
-            <p v-if="pwConfirm && pwNew !== pwConfirm" class="text-xs text-red-500 mt-1">Passwörter stimmen nicht überein</p>
-          </div>
-        </div>
-
-        <div class="flex items-center gap-3 pt-1">
-          <button @click="savePassword"
-            :disabled="pwSaving || !pwCurrent || !pwNew || pwNew !== pwConfirm"
-            class="bg-ks-600 hover:bg-ks-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium px-5 py-2 rounded-lg transition-colors shadow-sm">
-            {{ pwSaving ? 'Speichern…' : 'Passwort ändern' }}
-          </button>
-          <span v-if="pwOk"    class="text-sm text-green-500 font-medium">✓ Geändert</span>
-          <span v-if="pwError" class="text-sm text-red-500">{{ pwError }}</span>
-        </div>
-
-        <p class="text-xs text-slate-400 dark:text-slate-500 pt-1">
-          Mindestens 6 Zeichen. Das neue Passwort gilt bis zum nächsten Container-Neustart.
-        </p>
-      </div>
-    </div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { helpContext } from '../content/helpContext.js'
 import { api } from '../api.js'
+import HelpHint from '../components/HelpHint.vue'
+import NotifyTab from '../components/NotifyTab.vue'
 
 const activeTab = ref('servers')
+watch(activeTab, t => { helpContext.value = t }, { immediate: true })     // Hilfe-Panel zeigt den Text zum Tab
+onUnmounted(() => { helpContext.value = '' })
 const tabs = [
   { id: 'servers',   label: 'Server' },
   { id: 'raw',       label: 'chrony.conf' },
   { id: 'services',  label: 'Dienste' },
   { id: 'cert',      label: 'Zertifikat' },
-  { id: 'access',    label: 'Zugriffe' },
-  { id: 'account',   label: 'Konto' },
+  { id: 'notify',    label: 'Benachrichtigung' },
 ]
 
 // --- Server Tab ---
-const primary      = ref([])
-const fallback     = ref([])
+const servers      = ref([])          // [{ address, type, prefer, iburst, options }]
 const allow        = ref([])
+const sources      = ref([])          // chronyc sources (Live-Status je Server)
 const savingServers = ref(false)
 const serversSaved  = ref(false)
 const serversError  = ref('')
+const bulkOpen = ref(false)
+const bulkText = ref('')
+const bulkMsg  = ref('')
+
+function newServer(address = '') {
+  return { address, type: 'server', prefer: false, iburst: true, options: '' }
+}
+function addServer() { servers.value.push(newServer()) }
+
+function addBulk() {
+  bulkMsg.value = ''
+  const have = new Set(servers.value.map(s => s.address.trim().toLowerCase()))
+  const names = bulkText.value.split(/[\s,;]+/).map(s => s.trim()).filter(Boolean)
+  let added = 0, skipped = 0
+  for (const n of names) {
+    if (have.has(n.toLowerCase())) { skipped++; continue }
+    have.add(n.toLowerCase()); servers.value.push(newServer(n)); added++
+  }
+  if (skipped) bulkMsg.value = `${skipped} bereits vorhanden, übersprungen`
+  if (added) { bulkText.value = ''; if (!skipped) bulkOpen.value = false }
+}
+
+const STATE_INFO = {
+  '*': { cls: 'text-green-600 dark:text-green-400', text: 'aktiv genutzt' },
+  '+': { cls: 'text-green-600 dark:text-green-400', text: 'brauchbar' },
+  '-': { cls: 'text-slate-400',                     text: 'verworfen (zu ungenau)' },
+  '?': { cls: 'text-red-500',                       text: 'nicht erreichbar' },
+  'x': { cls: 'text-red-500',                       text: 'falsch gehend (falseticker)' },
+  '~': { cls: 'text-amber-500',                     text: 'zu instabil' },
+}
+function sourceInfo(address) {
+  const a = (address || '').trim().toLowerCase()
+  const src = sources.value.find(s => s.name.toLowerCase() === a)
+  if (!src) return null
+  const st = STATE_INFO[src.state] || { cls: 'text-slate-400', text: src.state }
+  return {
+    cls: st.cls,
+    label: `${src.state} St.${src.stratum} · reach ${src.reach}`,
+    title: `${st.text} — letzter Offset ${src.last_sample_offset}`,
+  }
+}
 
 async function loadServers() {
   serversError.value = ''
   try {
     const cfg = await api.getConfig()
-    primary.value  = cfg.primary.map(s => s.address)
-    fallback.value = cfg.fallback.map(s => s.address)
-    allow.value    = cfg.allow || []
+    // Neues Backend liefert "servers"; ältere Stände nur primary/fallback
+    servers.value = cfg.servers
+      ? cfg.servers.map(s => ({ ...s }))
+      : [
+          ...cfg.primary.map(s  => ({ address: s.address, type: s.type || 'server', prefer: true,  iburst: true, options: '' })),
+          ...cfg.fallback.map(s => ({ address: s.address, type: s.type || 'server', prefer: false, iburst: true, options: '' })),
+        ]
+    allow.value = cfg.allow || []
   } catch { serversError.value = 'Laden fehlgeschlagen' }
+  try { sources.value = await api.sources() } catch { sources.value = [] }
 }
 
 async function saveServers() {
   serversError.value = ''; serversSaved.value = false; savingServers.value = true
   try {
     await api.putConfig({
-      primary:  primary.value.map(s => s.trim()).filter(Boolean),
-      fallback: fallback.value.map(s => s.trim()).filter(Boolean),
-      allow:    allow.value.map(s => s.trim()).filter(Boolean),
+      servers: servers.value
+        .map(s => ({ ...s, address: s.address.trim(), options: (s.options || '').trim() }))
+        .filter(s => s.address),
+      allow:   allow.value.map(s => s.trim()).filter(Boolean),
     })
     serversSaved.value = true
     setTimeout(() => serversSaved.value = false, 3000)
+    await loadServers()
   } catch (e) {
     serversError.value = e.response?.data?.detail || 'Fehler'
   } finally { savingServers.value = false }
@@ -567,98 +518,10 @@ async function renewCert() {
   } finally { certRenewing.value = false }
 }
 
-// --- Zugriffe Tab ---
-const clients      = ref([])
-const clientFilter = ref('')
-const accessLog    = ref([])
-const logFilter    = ref('')
-
-const filteredClients = computed(() => {
-  const q = clientFilter.value.trim().toLowerCase()
-  if (!q) return clients.value
-  return clients.value.filter(c => c.address.toLowerCase().includes(q))
-})
-
-const filteredAccessLog = computed(() => {
-  const q = logFilter.value.trim().toLowerCase()
-  if (!q) return accessLog.value
-  return accessLog.value.filter(l =>
-    l.ip.toLowerCase().includes(q) ||
-    l.method.toLowerCase().includes(q) ||
-    l.path.toLowerCase().includes(q) ||
-    String(l.status).includes(q)
-  )
-})
-
-async function loadClients() {
-  try { clients.value = await api.clients() } catch { clients.value = [] }
-}
-
-function csvCell(v) {
-  if (v === null || v === undefined) return ''
-  const s = String(v)
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
-}
-
-function downloadCsv(filename, rows) {
-  const csv = rows.map(row => row.map(csvCell).join(',')).join('\r\n')
-  const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url; a.download = filename
-  document.body.appendChild(a); a.click(); a.remove()
-  URL.revokeObjectURL(url)
-}
-
-function exportClientsCsv() {
-  const header = ['IP/Hostname', 'NTP-Anfragen', 'NTP-Verworfen', 'Letzte-Anfrage-s', 'Cmd-Anfragen', 'Cmd-Verworfen', 'Letzte-Cmd-Anfrage-s']
-  const rows = filteredClients.value.map(c => [
-    c.address, c.ntp_hits, c.ntp_drops, c.ntp_last_seconds, c.cmd_hits, c.cmd_drops, c.cmd_last_seconds,
-  ])
-  const ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')
-  downloadCsv(`chrony-ntp-clients_${ts}.csv`, [header, ...rows])
-}
-async function loadAccessLog() {
-  try { accessLog.value = await api.accessLog() } catch { accessLog.value = [] }
-}
-function exportAccessLogCsv() {
-  const header = ['Zeit', 'IP', 'Methode', 'Pfad', 'Status']
-  const rows = filteredAccessLog.value.map(l => [formatTime(l.ts), l.ip, l.method, l.path, l.status])
-  const ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')
-  downloadCsv(`chrony-access-log_${ts}.csv`, [header, ...rows])
-}
-function formatTime(ts) {
-  return new Date(ts * 1000).toLocaleString('de-DE')
-}
-
-// --- Konto Tab ---
-const pwCurrent = ref('')
-const pwNew     = ref('')
-const pwConfirm = ref('')
-const pwSaving  = ref(false)
-const pwOk      = ref(false)
-const pwError   = ref('')
-
-async function savePassword() {
-  pwError.value = ''; pwOk.value = false
-  if (pwNew.value !== pwConfirm.value) { pwError.value = 'Passwörter stimmen nicht überein'; return }
-  pwSaving.value = true
-  try {
-    await api.changePassword(pwCurrent.value, pwNew.value)
-    pwOk.value = true
-    pwCurrent.value = ''; pwNew.value = ''; pwConfirm.value = ''
-    setTimeout(() => pwOk.value = false, 3000)
-  } catch (e) {
-    pwError.value = e.response?.data?.detail || 'Fehler beim Ändern'
-  } finally { pwSaving.value = false }
-}
-
 onMounted(() => {
   loadServers()
   loadRaw()
   loadServiceStatus()
   loadCertStatus()
-  loadClients()
-  loadAccessLog()
 })
 </script>

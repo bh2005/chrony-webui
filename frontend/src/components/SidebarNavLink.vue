@@ -7,7 +7,7 @@
       :class="isActive
         ? 'bg-white/20 text-white font-medium'
         : 'text-white/65 hover:text-white hover:bg-white/10'"
-      :title="collapsed ? link.label : undefined"
+      :title="collapsed ? (link.desc ? `${link.label} – ${link.desc}` : link.label) : link.desc"
     >
       <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" :d="link.icon"/>

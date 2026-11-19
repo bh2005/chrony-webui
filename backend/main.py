@@ -1,4 +1,5 @@
-from fastapi import FastAPI, HTTPException, Security, Depends
+from __future__ import annotations
+from fastapi import FastAPI, HTTPException, Security, Depends, Request
 from fastapi.security import APIKeyHeader
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -7,8 +8,12 @@ import chrony
 import acme
 import history
 import accesslog
+import notify
+import notify_api
 from config import settings
-from auth import require_auth, login, logout, change_password, auth_header
+import auth
+import users_api
+from auth import require_auth, require_admin, login, logout, change_password, auth_header, public_user
 
 app = FastAPI(
     title="chrony-webui API",
@@ -19,6 +24,9 @@ app = FastAPI(
     openapi_url="/api/openapi.json",
 )
 
+app.include_router(users_api.router)
+app.include_router(notify_api.router)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -28,7 +36,9 @@ app.add_middleware(
 
 @app.on_event("startup")
 def _start_history_sampler():
+    auth.init()
     history.start()
+    notify.start()
 
 @app.middleware("http")
 async def _access_log_middleware(request, call_next):
@@ -64,27 +74,34 @@ class LoginRequest(BaseModel):
     password: str
 
 @app.post("/auth/login", tags=["auth"])
-def auth_login(body: LoginRequest):
-    token = login(body.username, body.password)
-    return {"token": token}
+def auth_login(body: LoginRequest, request: Request):
+    ip = accesslog.get_client_ip(request)
+    try:
+        res = login(body.username, body.password)       # {"token": ..., "user": {...}}
+    except HTTPException:
+        notify.login_failed(body.username, ip)
+        raise
+    notify.login_ok(body.username, ip)
+    return res
 
 @app.post("/auth/logout", tags=["auth"])
-def auth_logout(token: str = Depends(require_auth)):
+def auth_logout(token: str = Security(auth_header), _=Depends(require_auth)):
     logout(token)
     return {"ok": True}
 
 @app.get("/auth/me", tags=["auth"])
-def auth_me(token: str = Depends(require_auth)):
-    return {"username": settings.admin_username, "authenticated": True}
+def auth_me(user: dict = Depends(require_auth)):
+    return {**public_user(user), "authenticated": True}
 
 class ChangePasswordRequest(BaseModel):
     current_password: str
     new_password:     str
 
 @app.post("/auth/change-password", tags=["auth"])
-def auth_change_password(body: ChangePasswordRequest, _=Depends(require_auth)):
-    change_password(body.current_password, body.new_password)
-    return {"ok": True}
+def auth_change_password(body: ChangePasswordRequest, user: dict = Depends(require_auth)):
+    token = change_password(user, body.current_password, body.new_password)
+    notify.emit("security", "password_changed", "info", "Eigenes Passwort geändert", actor=user["username"])
+    return {"ok": True, "token": token}      # alle anderen Sitzungen sind beendet, das neue Token gilt weiter
 
 
 # ── Health (öffentlich) ───────────────────────────────────────────────────────
@@ -141,19 +158,40 @@ def api_access_log(_=Depends(require_auth)):
 def get_config(_=Depends(require_auth)):
     return chrony.get_config()
 
+class ServerEntry(BaseModel):
+    address: str
+    type:    str  = "server"      # server | pool
+    prefer:  bool = False
+    iburst:  bool = True
+    options: str  = ""            # weitere Optionen, z.B. "minpoll 4 maxpoll 8"
+
 class ConfigUpdate(BaseModel):
-    primary:  list[str]
-    fallback: list[str]
+    # Neu: beliebig viele Server mit je eigenen Optionen. primary/fallback bleiben als
+    # Legacy-Eingabe (API-Clients) erhalten, wenn "servers" nicht mitgeschickt wird.
+    servers:  list[ServerEntry] | None = None
+    primary:  list[str] = []
+    fallback: list[str] = []
     allow:    list[str] = []
 
 @app.put("/api/config", tags=["config"])
-def update_config(body: ConfigUpdate, _=Depends(require_auth)):
-    if not body.primary and not body.fallback:
+def update_config(body: ConfigUpdate, me=Depends(require_admin)):
+    if body.servers is not None:
+        servers = [s.model_dump() for s in body.servers]
+    else:
+        servers = [{"address": a, "prefer": True,  "iburst": True} for a in body.primary] + \
+                  [{"address": a, "prefer": False, "iburst": True} for a in body.fallback]
+    if not any(s["address"].strip() for s in servers):
         raise HTTPException(400, "Mindestens ein Server erforderlich")
     try:
-        chrony.write_config(body.primary, body.fallback, body.allow)
+        chrony.write_servers(servers, body.allow)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     except Exception as e:
         raise HTTPException(500, str(e))
+    notify.emit("security", "config_changed", "info", "NTP-Konfiguration geändert",
+                "Server: " + ", ".join(s["address"] for s in servers if s["address"].strip())
+                + (" | allow: " + ", ".join(a for a in body.allow if a.strip()) if any(a.strip() for a in body.allow) else " | allow: (leer)"),
+                actor=me["username"])
     return {"ok": True}
 
 
@@ -171,7 +209,7 @@ class RawConfUpdate(BaseModel):
     content: str
 
 @app.put("/api/chrony-conf", tags=["config"])
-def put_raw_conf(body: RawConfUpdate, _=Depends(require_auth)):
+def put_raw_conf(body: RawConfUpdate, me=Depends(require_admin)):
     if chrony.MOCK:
         return {"ok": True}
     try:
@@ -180,6 +218,7 @@ def put_raw_conf(body: RawConfUpdate, _=Depends(require_auth)):
         subprocess.run(settings.reload_command.split(), check=True, timeout=10)
     except Exception as e:
         raise HTTPException(500, str(e))
+    notify.emit("security", "conf_edited", "warning", "chrony.conf manuell geändert", actor=me["username"])
     return {"ok": True}
 
 
@@ -195,7 +234,7 @@ class CertIssueRequest(BaseModel):
     email:  str | None = None
 
 @app.post("/api/cert/issue", tags=["cert"])
-def cert_issue(body: CertIssueRequest, _=Depends(require_auth)):
+def cert_issue(body: CertIssueRequest, me=Depends(require_admin)):
     if not body.domain.strip():
         raise HTTPException(400, "Domain erforderlich")
     try:
@@ -205,11 +244,15 @@ def cert_issue(body: CertIssueRequest, _=Depends(require_auth)):
             body.email.strip() if body.email else None,
         )
     except Exception as e:
+        notify.emit("cert", "cert_issue_failed", "critical", "Zertifikat-Anforderung fehlgeschlagen",
+                    str(e)[:300], actor=me["username"])
         raise HTTPException(500, str(e))
+    notify.emit("security", "cert_issued", "info", f"Zertifikat ausgestellt: {body.domain.strip()}", actor=me["username"])
     return {"ok": True, "log": log}
 
+
 @app.post("/api/cert/renew", tags=["cert"])
-def cert_renew(_=Depends(require_auth)):
+def cert_renew(me=Depends(require_admin)):
     current = acme.get_status()
     domain = current.get("domain")
     if not domain:
@@ -217,15 +260,19 @@ def cert_renew(_=Depends(require_auth)):
     try:
         log = acme.renew_cert(domain)
     except Exception as e:
+        notify.emit("cert", "cert_renew_failed", "critical", "Zertifikat-Erneuerung fehlgeschlagen",
+                    str(e)[:300], actor=me["username"])
         raise HTTPException(500, str(e))
+    notify.emit("security", "cert_renewed", "info", f"Zertifikat erneuert: {domain}", actor=me["username"])
     return {"ok": True, "log": log}
 
 
 # ── Dienste (Login erforderlich) ──────────────────────────────────────────────
 
 @app.post("/api/service/restart", tags=["service"])
-def restart_service(_=Depends(require_auth)):
+def restart_service(me=Depends(require_admin)):
     if chrony.MOCK:
+        notify.emit("security", "service_restart", "warning", "chrony neu gestartet (Mock)", actor=me["username"])
         return {"ok": True, "message": "Mock: chrony restart simuliert"}
     try:
         result = subprocess.run(
@@ -234,6 +281,7 @@ def restart_service(_=Depends(require_auth)):
         )
         if result.returncode != 0:
             raise HTTPException(500, result.stderr or "Restart fehlgeschlagen")
+        notify.emit("security", "service_restart", "warning", "chrony neu gestartet", actor=me["username"])
         return {"ok": True, "message": "chrony neu gestartet"}
     except HTTPException:
         raise

@@ -1,3 +1,4 @@
+from __future__ import annotations
 """
 Rollierender In-Memory-Verlauf für die Dashboard-Grafiken (Offset, NTP-Anfragen/s).
 

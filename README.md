@@ -14,12 +14,14 @@ Web-Frontend zur Überwachung und Konfiguration eines [chrony](https://chrony-pr
 | **Status-Dashboard** | Referenz-Server, Stratum, System-Offset, Root-Delay; alle NTP-Quellen mit Sync-Status (`^*` / `^-`), Reach und Offset; Auto-Refresh alle 10 s |
 | **Verlaufs-Grafiken** | System-Offset und NTP-Anfragen/s als Trend über die letzte Stunde (rollierender In-Memory-Verlauf, kein externer Store) |
 | **Erlaubte Netze** | `allow`-Liste (welche Clients diesen Server als NTP-Quelle nutzen dürfen) direkt im Server-Tab verwaltbar |
-| **Zugriffe** | NTP-Client-IPs (`chronyc clients`) und ein rollierendes Web/API-Zugriffs-Log (IP, Methode, Pfad, Status je Request) im Admin-Bereich |
-| **Server-Konfiguration** | Primäre Server (`iburst prefer`) und Fallback-Server (`iburst`) verwalten; schreibt `chrony.conf` neu und führt `chrony reload` aus |
+| **Zugriffe** | Eigene Seite: NTP-Clients (`chronyc clients`) mit Reverse-DNS-Hostname, sortier- und filterbar, Auto-Refresh, CSV-Export; dazu ein rollierendes Web/API-Zugriffs-Log |
+| **Server-Konfiguration** | Beliebig viele Zeitquellen (`server`/`pool`) mit je `prefer`, `iburst` und weiteren Optionen, Mehrfach-Eingabe, Live-Status je Quelle, Eingabeprüfung; schreibt `chrony.conf` neu und lädt chrony neu |
 | **chrony.conf-Editor** | Direkte Inline-Bearbeitung der Konfigurationsdatei im Browser |
 | **Dienste** | chrony-Service-Status anzeigen und neu starten |
-| **Konto** | Admin-Passwort im laufenden Betrieb ändern |
-| **Zertifikat** | TLS-Zertifikat per ACME (HTTP-01) gegen die interne Company step-CA ausstellen/erneuern, Status & Ablaufdatum im Blick |
+| **Benachrichtigungen** | Meldungen per Mail (SMTP) und Syslog (RFC 5424) bei: chrony gestoppt, NTP nicht synchron, Zeitquelle nicht erreichbar, Zertifikat läuft ab sowie bei Sicherheits-/Konfigurationsereignissen; Karenzzeit, Erinnerung, „Wieder in Ordnung“, Test-Buttons, Ereignisliste |
+| **Hilfe** | Kontextbezogenes Hilfe-Panel (`F1` oder `?`, passend zu Seite und Tab), ausführliches Handbuch und Tooltips an den Feldern |
+| **Mein Profil** | Eigenes Passwort ändern (Klick auf den Benutzernamen in der Sidebar) |
+| **Zertifikat** | TLS-Zertifikat per ACME (HTTP-01) gegen die interne step-CA ausstellen/erneuern, Status & Ablaufdatum im Blick |
 | **Dark Mode** | Toggle in der Sidebar, persistiert im LocalStorage |
 | **Live-Uhrzeit** | Aktuelle Uhrzeit und Datum in der Sidebar (sekundengenau) |
 | **Login-Schutz** | Status-Dashboard öffentlich; Konfiguration nur nach Login |
@@ -86,6 +88,38 @@ chrony-webui/
 │       └── chrony_webui_health    # Check_MK Local Check
 └── docker-compose.yml
 ```
+
+---
+
+## Benutzerverwaltung
+
+- **Lokale Benutzer** (SQLite `CHRONYWEBUI_DATA_DIR/app.db`, Passwörter mit scrypt) und optional **AD/LDAP-Login**.
+  Beim ersten Start wird einmalig der Admin aus `CHRONYWEBUI_ADMIN_USERNAME/-PASSWORD` angelegt.
+- **Rollen:** `admin` (alles, Benutzerverwaltung) und `viewer` (nur lesen: Status, Quellen, Zugriffe). Schreibende
+  Endpunkte (Konfiguration, chrony.conf, Zertifikat, Neustart) verlangen `admin`; der API-Key bleibt für Check_MK & Co.
+- **Verwaltung** (Menü „Benutzer“, nur Admin): Benutzer anlegen, Rolle ändern, aktivieren/deaktivieren, Passwort setzen,
+  Sitzungen beenden, löschen. Der letzte aktive Admin ist geschützt.
+- **Sitzungen:** Token an `users.token_version` gebunden – Passwortwechsel/-reset, Rollenwechsel, Deaktivierung und
+  „Sitzungen beenden“ machen bestehende Tokens sofort ungültig.
+- **AD/LDAP** (Tab „AD / LDAP“, Einstellungen in der DB): UPN-Bind (`benutzer@domäne`, kein Service-Konto nötig) oder
+  Service-Konto, mehrere Server mit Failover, LDAPS mit Zertifikatsprüfung (`ldap_ca_file`, sonst System-CAs),
+  Pflichtgruppe, Admin-Gruppe (setzt die Rolle bei jedem Login), verschachtelte Gruppen, Test-Button mit
+  Schritt-für-Schritt-Ergebnis. AD-Benutzer entstehen beim ersten Login (Rolle `viewer`); ein lokaler Benutzer gleichen
+  Namens wird nie per AD überschrieben. Standard: **aus**.
+- Tests: `cd backend && python -m pytest tests` (LDAP gegen Mock).
+
+## Benachrichtigungen
+
+Konfiguration → Tab „Benachrichtigung“ (Einstellungen in der SQLite-DB, wirksam ohne Neustart; standardmäßig **aus**).
+
+- **Prüfungen** (alle 30 s): chrony-Dienst, NTP-Synchronisation (Stratum 0/16 oder keine nutzbare Quelle), Zeitquellen
+  (reach 0), Zertifikat-Restlaufzeit (Standard: 30 Tage Warnung, 7 Tage kritisch).
+- **Ablauf:** Ein Problem wird erst nach der Karenzzeit (Standard 3 min) gemeldet; bei Verschlechterung sofort erneut,
+  optional als Erinnerung (Standard 24 h) und mit „Wieder in Ordnung“.
+- **Sicherheit/Änderungen:** Logins und Fehlversuche (nur Syslog; Mail ab 5 Fehlversuchen einer IP in 10 min),
+  Änderungen an Konfiguration, Benutzern, AD und Zertifikat sowie Neustarts – jeweils mit Benutzername.
+- **Kanäle:** SMTP (Server, Port, optional STARTTLS, Absender, bis zu 10 Empfänger) und Syslog (UDP/TCP, Facility, Tag).
+  Versand im Hintergrund; Fehler stehen in der Ereignisliste.
 
 ---
 
@@ -163,7 +197,7 @@ Alle Variablen haben das Präfix `CHRONYWEBUI_`. Siehe auch [`deploy/config.env.
 | `CHRONYWEBUI_ACME_CA_URL` | `https://ca.example.com/acme/acme/directory` | Directory-URL der internen step-CA |
 | `CHRONYWEBUI_ACME_CERT_HOME` | `/etc/acme/certs` | acme.sh Cert-Home |
 | `CHRONYWEBUI_ACME_WEBROOT` | `/var/www/chrony-webui` | Webroot für HTTP-01 (= Nginx `root`) |
-| `CHRONYWEBUI_ACME_EMAIL` | `monitoring@example.com` | Standard-E-Mail für die Account-Registrierung |
+| `CHRONYWEBUI_ACME_EMAIL` | `admin@example.com` | Standard-E-Mail für die Account-Registrierung |
 | `CHRONYWEBUI_CERT_INSTALL_DIR` | `/etc/ssl/chrony-webui` | Zielverzeichnis für fullchain.pem/privkey.pem |
 | `CHRONYWEBUI_CERT_DEPLOY_RELOAD_COMMAND` | `systemctl reload nginx` | Befehl nach Ausstellung/Erneuerung |
 | `MOCK_CHRONY` | `false` | `true` = Demo-Daten ohne chrony (deckt auch das Zertifikat-Tab ab) |
@@ -195,7 +229,7 @@ Geschützte Endpunkte benötigen entweder:
 | `GET` | `/api/clients` | ✓ | NTP-Client-IPs mit Anfrage-/Drop-Zählern (`chronyc clients`) |
 | `GET` | `/api/access-log` | ✓ | Rollierendes Web/API-Zugriffs-Log (Zeit, IP, Methode, Pfad, Status) |
 | `GET` | `/api/config` | ✓ | Server-Konfiguration lesen |
-| `PUT` | `/api/config` | ✓ | Server-Konfiguration schreiben |
+| `PUT` | `/api/config` | admin | Server-Konfiguration schreiben: `servers` (Liste mit `address`, `type`, `prefer`, `iburst`, `options`) und `allow`; das ältere Format `primary`/`fallback` wird weiter akzeptiert |
 | `GET` | `/api/chrony-conf` | ✓ | chrony.conf als Rohtext |
 | `PUT` | `/api/chrony-conf` | ✓ | chrony.conf direkt schreiben |
 | `GET` | `/api/service/status` | ✓ | systemd-Service-Status |
@@ -203,6 +237,11 @@ Geschützte Endpunkte benötigen entweder:
 | `GET` | `/api/cert/status` | ✓ | Status des ACME-Zertifikats (Domain, Aussteller, Ablauf) |
 | `POST` | `/api/cert/issue` | ✓ | Zertifikat per ACME (HTTP-01) ausstellen |
 | `POST` | `/api/cert/renew` | ✓ | Zertifikat erzwungen erneuern |
+| `GET` | `/api/notify/settings` | ✓ | Einstellungen der Benachrichtigungen lesen |
+| `PUT` | `/api/notify/settings` | admin | Einstellungen speichern (Mail, Syslog, Ereignisgruppen, Schwellen) |
+| `POST` | `/api/notify/test` | admin | Testnachricht senden (`channel`: `mail`, `syslog`, `both`) |
+| `GET` | `/api/notify/events` | ✓ | Letzte Ereignisse inkl. Versandstatus |
+| `GET` | `/api/notify/status` | ✓ | Aktueller Zustand der Prüfungen (ok / wird beobachtet / Problem) |
 
 ### Beispiel: Login + Status abfragen
 
@@ -251,7 +290,7 @@ Perfdata: `stratum`, `online_sources`
 ```
 # /etc/chrony/chrony.conf
 
-# Primäre interne NTP-Server (Company)
+# Primäre interne NTP-Server
 server 192.0.2.35 iburst prefer
 server 192.0.2.36 iburst
 
@@ -281,7 +320,7 @@ log tracking measurements statistics
 ## Zertifikat (ACME gegen interne step-CA)
 
 Über den Tab **Konfiguration → Zertifikat** stellt die WebUI sich selbst ein TLS-Zertifikat
-per ACME (HTTP-01) gegen die interne Company step-CA aus — ohne den laufenden Nginx zu stoppen
+per ACME (HTTP-01) gegen die interne step-CA aus — ohne den laufenden Nginx zu stoppen
 (Webroot-Modus, `.well-known/acme-challenge` wird über die bestehende Website ausgeliefert).
 
 **Voraussetzung:** `acme.sh` ist auf dem Server installiert und bei der internen CA registriert:
