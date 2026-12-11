@@ -4,9 +4,9 @@
     <router-view v-if="$route.meta.public === true && $route.path === '/login'" />
 
     <!-- Normales Layout mit Sidebar -->
-    <div v-else class="flex h-screen overflow-hidden bg-slate-50 dark:bg-slate-900">
+    <div v-else class="flex h-screen overflow-hidden bg-[#e8edf3] dark:bg-slate-900">
       <AppSidebar @open-profile="showProfile = true" @toggle-help="showHelp = !showHelp" />
-      <main class="flex-1 overflow-y-auto px-6 py-5">
+      <main class="flex-1 overflow-y-auto px-8 py-7">
         <router-view />
       </main>
     </div>
@@ -16,6 +16,7 @@
 </template>
 
 <script setup>
+import { prefersDark } from './theme.js'
 import { ref, onMounted, onUnmounted } from 'vue'
 import AppSidebar from './components/AppSidebar.vue'
 import ProfileModal from './components/ProfileModal.vue'
@@ -26,7 +27,7 @@ const showProfile = ref(false)
 const showHelp = ref(false)
 
 function applyTheme() {
-  isDark.value = localStorage.getItem('chrony_theme') === 'dark'
+  isDark.value = prefersDark()
 }
 // F1 und ? schalten das Hilfe-Panel um (? nicht, wenn gerade in ein Eingabefeld getippt wird)
 function onKey(e) {

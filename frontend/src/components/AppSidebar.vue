@@ -1,25 +1,27 @@
 <template>
   <aside
     class="flex flex-col bg-ks-700 h-screen flex-shrink-0 transition-all duration-200 overflow-hidden z-40"
-    :class="collapsed ? 'w-14' : 'w-56'"
+    :class="collapsed ? 'w-14' : 'w-[220px]'"
   >
     <!-- Header -->
-    <div class="flex items-center gap-2 h-14 px-2 border-b border-white/10 flex-shrink-0">
+    <div class="flex items-center gap-2.5 h-14 border-b border-white/10 flex-shrink-0"
+      :class="collapsed ? 'justify-center px-2' : 'pl-4 pr-2'">
+      <img v-show="!collapsed" src="/logo.svg" alt="" class="w-[30px] h-[30px] flex-shrink-0 rounded-md ring-1 ring-white/20" />
+      <div v-show="!collapsed" class="flex-1 leading-tight min-w-0 overflow-hidden">
+        <div class="text-white font-bold text-sm tracking-wide whitespace-nowrap">chrony-webui</div>
+        <div class="text-white/40 text-[9.5px] tracking-[0.14em] uppercase whitespace-nowrap">NTP Manager</div>
+      </div>
       <button @click="collapsed = !collapsed"
-        class="p-1.5 rounded text-white/60 hover:text-white hover:bg-white/10 transition-colors flex-shrink-0"
+        class="p-1.5 rounded-md text-white/50 hover:text-white hover:bg-white/10 transition-colors flex-shrink-0"
         :title="collapsed ? 'Aufklappen' : 'Einklappen'">
-        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
         </svg>
       </button>
-      <div v-show="!collapsed" class="leading-tight min-w-0 overflow-hidden">
-        <div class="text-white font-bold text-sm tracking-wide whitespace-nowrap">chrony-webui</div>
-        <div class="text-white/40 text-[9px] tracking-widest uppercase whitespace-nowrap">NTP Manager</div>
-      </div>
     </div>
 
     <!-- Nav -->
-    <nav class="flex-1 overflow-y-auto overflow-x-hidden py-2 space-y-0.5 px-1.5">
+    <nav class="flex-1 overflow-y-auto overflow-x-hidden p-2 space-y-px">
       <NavLink v-for="link in visibleLinks" :key="link.to" :link="link" :collapsed="collapsed" />
     </nav>
 
@@ -34,69 +36,48 @@
       </div>
     </div>
 
-    <!-- Bottom -->
-    <div class="border-t border-white/10 px-2 py-2 flex-shrink-0 space-y-1">
-      <div class="flex items-center" :class="collapsed ? 'flex-col gap-1' : 'justify-between'">
-        <!-- Theme Toggle -->
-        <button @click="toggleTheme"
-          class="p-1.5 rounded text-white/60 hover:text-white hover:bg-white/10 transition-colors"
-          :title="isDark ? 'Light Mode' : 'Dark Mode'">
-          <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-            <path v-if="isDark" fill-rule="evenodd" clip-rule="evenodd"
-              d="M10 2a1 1 0 011 1v1a1 1 0 11-2 0V3a1 1 0 011-1zm4 8a4 4 0 11-8 0 4 4 0 018 0zm-.464 4.95l.707.707a1 1 0 001.414-1.414l-.707-.707a1 1 0 00-1.414 1.414zm2.12-10.607a1 1 0 010 1.414l-.706.707a1 1 0 11-1.414-1.414l.707-.707a1 1 0 011.414 0zM17 11a1 1 0 100-2h-1a1 1 0 100 2h1zm-7 4a1 1 0 011 1v1a1 1 0 11-2 0v-1a1 1 0 011-1zM5.05 6.464A1 1 0 106.465 5.05l-.708-.707a1 1 0 00-1.414 1.414l.707.707zm1.414 8.486l-.707.707a1 1 0 01-1.414-1.414l.707-.707a1 1 0 011.414 1.414zM4 11a1 1 0 100-2H3a1 1 0 000 2h1z"/>
-            <path v-else d="M17.293 13.293A8 8 0 016.707 2.707a8.001 8.001 0 1010.586 10.586z"/>
-          </svg>
+    <!-- Bottom: Benutzer + Aktionen -->
+    <div class="border-t border-white/10 py-3 flex-shrink-0" :class="collapsed ? 'px-2' : 'pl-3.5 pr-2'">
+      <div class="flex items-center gap-0.5" :class="collapsed ? 'flex-col' : ''">
+        <button v-if="!collapsed && loggedIn" @click="$emit('open-profile')" class="flex-1 min-w-0 text-left" title="Mein Profil – Passwort ändern">
+          <div class="text-white text-[13px] font-medium truncate hover:underline">{{ adminUser }}</div>
+          <div class="text-white/40 text-[10px] uppercase tracking-widest truncate">{{ adminRole }} ⚙</div>
         </button>
-
-        <!-- Hilfe (F1 oder ?) -->
-        <button @click="$emit('toggle-help')"
-          class="p-1.5 rounded text-white/60 hover:text-white hover:bg-white/10 transition-colors font-bold text-[15px] leading-none w-7 h-7"
-          title="Hilfe (F1)">?</button>
-
-        <!-- Profil / Passwort (nur wenn eingeloggt) -->
-        <button v-if="loggedIn" @click="$emit('open-profile')"
-          class="p-1.5 rounded text-white/50 hover:text-white hover:bg-white/10 transition-colors"
-          title="Mein Profil – Passwort ändern">
+        <div v-else-if="!collapsed" class="flex-1 min-w-0 text-white/40 text-[10px] uppercase tracking-widest truncate">Gast</div>
+        <button v-else-if="loggedIn" @click="$emit('open-profile')" class="flex items-center justify-center w-7 h-7 flex-shrink-0 rounded-md text-white/50 hover:text-white hover:bg-white/10 transition-colors" title="Mein Profil – Passwort ändern">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
               d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
           </svg>
         </button>
 
-        <!-- Logout (nur wenn eingeloggt) -->
-        <button v-if="loggedIn" @click="doLogout"
-          class="p-1.5 rounded text-white/50 hover:text-white hover:bg-white/10 transition-colors"
-          title="Abmelden">
+        <button @click="toggleTheme" class="flex items-center justify-center w-7 h-7 flex-shrink-0 rounded-md text-white/50 hover:text-white hover:bg-white/10 transition-colors" :title="isDark ? 'Light Mode' : 'Dark Mode'">
+          <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+            <path v-if="isDark" fill-rule="evenodd" clip-rule="evenodd"
+              d="M10 2a1 1 0 011 1v1a1 1 0 11-2 0V3a1 1 0 011-1zm4 8a4 4 0 11-8 0 4 4 0 018 0zm-.464 4.95l.707.707a1 1 0 001.414-1.414l-.707-.707a1 1 0 00-1.414 1.414zm2.12-10.607a1 1 0 010 1.414l-.706.707a1 1 0 11-1.414-1.414l.707-.707a1 1 0 011.414 0zM17 11a1 1 0 100-2h-1a1 1 0 100 2h1zm-7 4a1 1 0 011 1v1a1 1 0 11-2 0v-1a1 1 0 011-1zM5.05 6.464A1 1 0 106.465 5.05l-.708-.707a1 1 0 00-1.414 1.414l.707.707zm1.414 8.486l-.707.707a1 1 0 01-1.414-1.414l.707-.707a1 1 0 011.414 1.414zM4 11a1 1 0 100-2H3a1 1 0 000 2h1z"/>
+            <path v-else d="M17.293 13.293A8 8 0 016.707 2.707a8.001 8.001 0 1010.586 10.586z"/>
+          </svg>
+        </button>
+        <button @click="$emit('toggle-help')" class="flex items-center justify-center w-7 h-7 flex-shrink-0 rounded-md text-white/50 hover:text-white hover:bg-white/10 transition-colors font-bold text-[15px]" title="Hilfe (F1)">?</button>
+        <button v-if="loggedIn" @click="doLogout" class="flex items-center justify-center w-7 h-7 flex-shrink-0 rounded-md text-white/50 hover:text-white hover:bg-white/10 transition-colors" title="Abmelden">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
               d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/>
           </svg>
         </button>
-
-        <!-- Login Link (wenn nicht eingeloggt) -->
-        <router-link v-else to="/login"
-          class="p-1.5 rounded text-white/50 hover:text-white hover:bg-white/10 transition-colors"
-          title="Anmelden">
+        <router-link v-else to="/login" class="flex items-center justify-center w-7 h-7 flex-shrink-0 rounded-md text-white/50 hover:text-white hover:bg-white/10 transition-colors" title="Anmelden">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
               d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1"/>
           </svg>
         </router-link>
       </div>
-
-      <!-- Username -->
-      <button v-if="!collapsed && loggedIn" @click="$emit('open-profile')"
-        class="group w-full text-left px-1 pb-0.5" title="Mein Profil – Passwort ändern">
-        <div class="text-white/40 group-hover:text-white/80 text-[10px] uppercase tracking-wide truncate transition-colors">
-          {{ adminUser }}<span v-if="adminRole"> · {{ adminRole }}</span>
-          <span class="opacity-60 ml-0.5">⚙</span>
-        </div>
-      </button>
     </div>
   </aside>
 </template>
 
 <script setup>
+import { prefersDark } from '../theme.js'
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import NavLink from './SidebarNavLink.vue'
@@ -155,7 +136,7 @@ async function doLogout() {
 
 let clockTimer
 onMounted(() => {
-  isDark.value = localStorage.getItem('chrony_theme') === 'dark'
+  isDark.value = prefersDark()
   loggedIn.value = isLoggedIn()
   updateClock()
   clockTimer = setInterval(updateClock, 1000)

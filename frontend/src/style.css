@@ -1,3 +1,22 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+  body { @apply text-slate-800 text-sm antialiased; background-color: #e8edf3; }
+  /* Die Klasse „dark“ sitzt auf dem Wurzel-div der App, nicht auf html */
+  .dark { color: theme('colors.slate.200'); }
+}
+
+/* Heller Modus: Grautöne statt reinem Weiß.
+   Im dunklen Modus gewinnen die spezifischeren dark:-Varianten. */
+.bg-white         { background-color: #f1f5f9; }   /* Karten, Tabellen, Dialoge */
+.bg-slate-50      { background-color: #e8edf3; }   /* Seitenhintergrund, Eingabefelder */
+.bg-slate-100     { background-color: #e2e8f0; }   /* Buttons, Chips */
+.border-slate-100 { border-color: #e2e8f0; }
+.border-slate-200 { border-color: #cbd5e1; }
+
+/* Blaue Links ohne eigene dark:-Farbe wären auf dunklem Grund kaum lesbar */
+.dark .text-ks-500:not([class*="dark:text-"]),
+.dark .text-ks-600:not([class*="dark:text-"]),
+.dark .text-ks-700:not([class*="dark:text-"]) { color: #6e93cf; }
